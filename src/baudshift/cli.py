@@ -1,7 +1,12 @@
+import time
+
 import av
 import numpy as np
 from av.video.reformatter import VideoReformatter
 from blessed import Terminal
+
+MIN_COLS = 24
+MIN_ROWS = 10
 
 container = av.open("video/OIIA.webm")
 v_stream = container.streams.video[0]
@@ -29,6 +34,14 @@ for v_frame in container.decode(video=0):
 
     ascii_grid = "\n".join(["".join(row) for row in lookup[luma_grid]])
     with term.fullscreen(), term.hidden_cursor():
+        if term.width < MIN_COLS or term.height < MIN_ROWS:
+            msg = f"Terminal size is too small. Minimum size is {MIN_COLS}x{MIN_ROWS}."
+            print(
+                f"{'\n' * (term.height // 2) + ' ' * ((term.width - len(msg)) // 2)}{msg}",
+                flush=True,
+            )
+            break
         print(term.move_xy(0, 0) + ascii_grid, end="", flush=True)
+        time.sleep(5)
 
     break
