@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "baudshift"
+version = "0.1.0"
+description = "A dynamic terminal ASCII video player with synchronized audio"
+requires-python = ">=3.12"
+dependencies = [
+    "av",
+    "numpy",
+    "sounddevice",
+    "blessed",
+]
+
+[project.scripts]
+baudshift = "baudshift.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
