@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import av
+from av import stream
 from av.video.reformatter import VideoReformatter
 from blessed import Terminal
 
@@ -78,11 +79,12 @@ def main():
     audio_queue = queue.Queue()
 
     demux_thread = start_demux_worker(video_path, video_queue, audio_queue)
+    audio_thread = None
 
     pause_event = threading.Event()
     pause_event.set()
 
-    state = {"audio_start_time": None}
+    state = {"audio_start_time": None, "stream": None}
 
     if not args.no_audio:
         device_sample_rate = setup_audio_stream()
@@ -116,7 +118,7 @@ def main():
                     target_sec = float(v_frame.pts * v_stream.time_base)
                     elapsed_audio = time.time() - audio_start_time - time_paused
 
-                    if target_sec < elapsed_audio - (1 / fps):  # NOTE: something?
+                    if target_sec < elapsed_audio - (1 / fps):
                         continue
                     while True:
                         elapsed_audio = time.time() - audio_start_time - time_paused
@@ -142,15 +144,6 @@ def main():
                     key = term.inkey(timeout=0)
                     if key in ("q", "Q", "\x1b"):
                         should_break = True
-                        if not args.no_audio:
-                            while True:
-                                try:
-                                    audio_queue.get_nowait()
-                                except queue.Empty:
-                                    break
-                            audio_queue.put(None)
-                            audio_thread.join()
-                        demux_thread.join()
                         break
                     if key == " ":
                         s = time.time()
@@ -160,30 +153,31 @@ def main():
                             if key in (" ", "q", "Q", "\x1b"):
                                 if key in ("q", "Q", "\x1b"):
                                     should_break = True
-                                    if not args.no_audio:
-                                        while True:
-                                            try:
-                                                audio_queue.get_nowait()
-                                            except queue.Empty:
-                                                break
-                                        audio_queue.put(None)
-                                        audio_thread.join()
-                                    demux_thread.join()
                                 pause_event.set()
                                 time_paused += time.time() - s
                                 break
                             time.sleep(0.01)
     except KeyboardInterrupt:
+        pass
+    finally:
         if not args.no_audio:
-            while not args.no_audio:
+            stream = state.get("stream")
+            if stream is not None:
+                try:
+                    stream.abort()
+                except Exception:
+                    pass
+            pause_event.set()
+            while True:
                 try:
                     audio_queue.get_nowait()
                 except queue.Empty:
                     break
             audio_queue.put(None)
+            if audio_thread is not None:
+                audio_thread.join()
+        if demux_thread is not None:
             demux_thread.join()
-            audio_thread.join()
-    finally:
         container.close()
 
 

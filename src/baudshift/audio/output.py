@@ -1,6 +1,7 @@
 import queue
 import threading
 import time
+from typing import Any
 
 import sounddevice as sd
 from av.audio.resampler import AudioResampler
@@ -17,7 +18,7 @@ def start_audio_player(
     audio_queue: queue.Queue,
     device_sample_rate: float,
     pause_event: threading.Event,
-    state: dict[str, float | None],
+    state: dict[str, Any],
 ):
 
     def play_audio():
@@ -30,6 +31,7 @@ def start_audio_player(
                 samplerate=device_sample_rate, channels=1, dtype="float32"
             ) as stream:
                 state["audio_start_time"] = time.time()
+                state["stream"] = stream
                 while True:
                     pause_event.wait()
                     packet = audio_queue.get()
