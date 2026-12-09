@@ -136,7 +136,13 @@ def main():
                         break
 
                     ascii_grid = render_ascii_frame(
-                        v_frame, reformatter, render_weidth, render_height, lookup, term
+                        v_frame,
+                        reformatter,
+                        render_width,
+                        render_height,
+                        lookup,
+                        term,
+                        args.color,
                     )
 
                     print(term.move_xy(0, 0) + ascii_grid, end="", flush=True)

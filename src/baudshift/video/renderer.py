@@ -39,20 +39,50 @@ def render_ascii_frame(
     render_height: int,
     lookup: np.ndarray,
     term: Terminal,
+    color: bool = False,
 ) -> str:
-    scaled_frame = reformatter.reformat(
-        v_frame, width=render_width, height=render_height, format="gray"
-    )
-    luma_grid = scaled_frame.to_ndarray(format="gray")
+    ascii_grid = ""
+    if not color:
+        scaled_frame = reformatter.reformat(
+            v_frame, width=render_width, height=render_height, format="gray"
+        )
+        luma_grid = scaled_frame.to_ndarray(format="gray")
 
-    h_pad = " " * ((term.width - render_width) // 2)
-    v_pad = "\n" * ((term.height - render_height) // 2)
+        h_pad = " " * ((term.width - render_width) // 2)
+        v_pad = "\n" * ((term.height - render_height) // 2)
 
-    ascii_grid = v_pad + "\n".join(
-        [
-            h_pad + "".join(row) + " " * (term.width - (render_width + len(h_pad)))
-            for row in lookup[luma_grid]
-        ]
-    )
+        ascii_grid = v_pad + "\n".join(
+            [
+                h_pad + "".join(row) + " " * (term.width - (render_width + len(h_pad)))
+                for row in lookup[luma_grid]
+            ]
+        )
+    else:
+        scaled_frame = reformatter.reformat(
+            v_frame, width=render_width, height=render_height, format="rgb24"
+        )
+        rgb_grid = scaled_frame.to_ndarray(format="rgb24")
+
+        luma_grid = np.dot(rgb_grid[..., :3], [0.299, 0.587, 0.114])
+        luma_grid = np.clip(luma_grid, 0, 255).astype(int)
+        char_grid = lookup[luma_grid]
+
+        h_pad = " " * ((term.width - render_width) // 2)
+        v_pad = "\n" * ((term.height - render_height) // 2)
+
+        rows = []
+        for y in range(render_height):
+            row_chars = []
+            for x in range(render_width):
+                r, g, b = rgb_grid[y, x]
+                ch = char_grid[y, x]
+                row_chars.append(term.color_rgb(int(r), int(g), int(b))(ch))
+            rows.append(
+                h_pad
+                + "".join(row_chars)
+                + " " * (term.width - (render_width + len(h_pad)))
+            )
+
+        ascii_grid = v_pad + "\n".join(rows)
 
     return ascii_grid
