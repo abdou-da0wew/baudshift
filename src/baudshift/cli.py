@@ -5,15 +5,14 @@ import time
 from pathlib import Path
 
 import av
-from av import stream
 from av.video.reformatter import VideoReformatter
 from blessed import Terminal
 
 from baudshift.audio.output import setup_audio_stream, start_audio_player
 from baudshift.media.decoder import start_demux_worker
-from baudshift.terminal.viewport import check_veiwport_guard, render_too_small_warning
+from baudshift.terminal.viewport import check_viewport_guard, render_too_small_warning
 from baudshift.video.renderer import (
-    calculate_render_dimentions,
+    calculate_render_dimensions,
     create_ascii_lookup,
     render_ascii_frame,
 )
@@ -78,7 +77,7 @@ def main():
     video_queue = queue.Queue()
     audio_queue = queue.Queue()
 
-    demux_thread = start_demux_worker(video_path, video_queue, audio_queue)
+    demux_thread = start_demux_worker(container, video_queue, audio_queue)
     audio_thread = None
 
     pause_event = threading.Event()
@@ -127,11 +126,11 @@ def main():
                             break
                         time.sleep(min(diff, 0.02))
 
-                    render_weidth, render_height = calculate_render_dimentions(
+                    render_width, render_height = calculate_render_dimensions(
                         term, v_stream, args.width, args.height
                     )
 
-                    is_valid, msg = check_veiwport_guard(term)
+                    is_valid, msg = check_viewport_guard(term)
                     if not is_valid:
                         render_too_small_warning(term, msg)
                         break

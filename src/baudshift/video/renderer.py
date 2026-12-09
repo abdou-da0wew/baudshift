@@ -4,7 +4,7 @@ from av.video.reformatter import VideoReformatter
 from blessed import Terminal
 
 
-def calculate_render_dimentions(
+def calculate_render_dimensions(
     term: Terminal,
     v_stream: av.VideoStream,
     args_width: int | None,

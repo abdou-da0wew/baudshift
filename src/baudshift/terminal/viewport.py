@@ -4,7 +4,7 @@ MIN_COLS = 24
 MIN_ROWS = 10
 
 
-def check_veiwport_guard(term: Terminal) -> tuple[bool, str]:
+def check_viewport_guard(term: Terminal) -> tuple[bool, str]:
     """Checks if the terminals dimentions meet the minimal requirements
     for displaying the ASCII video frames."""
     if term.width < MIN_COLS or term.height < MIN_ROWS:
