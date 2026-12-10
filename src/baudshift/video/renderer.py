@@ -71,15 +71,20 @@ def render_ascii_frame(
         v_pad = "\n" * ((term.height - render_height) // 2)
 
         rows = []
+        flat_grid = rgb_grid.reshape(-1, 3)
+        unique_colors, inverse = np.unique(flat_grid, axis=0, return_inverse=True)
+        escape_strings = [term.color_rgb(*map(int, c)) for c in unique_colors]
+        inverse = inverse.reshape(render_height, render_width)
         for y in range(render_height):
-            row_chars = []
-            for x in range(render_width):
-                r, g, b = rgb_grid[y, x]
-                ch = char_grid[y, x]
-                row_chars.append(term.color_rgb(int(r), int(g), int(b))(ch))
+            row_parts = []
+            for color_idx, group in groupby(
+                range(render_width), key=lambda x: int(inverse[y, x])
+            ):
+                chars = "".join(char_grid[y, x] for x in group)
+                row_parts.append(escape_strings[color_idx](chars))
             rows.append(
                 h_pad
-                + "".join(row_chars)
+                + "".join(row_parts)
                 + " " * (term.width - (render_width + len(h_pad)))
             )
 
