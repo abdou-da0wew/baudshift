@@ -84,7 +84,7 @@ def render_ascii_frame(
             v_pad_newlines = 1 + (term.height - 1 - render_height) // 2
         else:
             v_pad_newlines = (term.height - render_height) // 2
-        v_pad = "\n" * v_pad_newlines
+        v_pad = (" " * term.width + "\n") * v_pad_newlines
 
         rows = []
         flat_grid = rgb_grid.reshape(-1, 3)
@@ -104,8 +104,12 @@ def render_ascii_frame(
                 + " " * (term.width - (render_width + len(h_pad)))
             )
 
+        lines_used = v_pad_newlines + len(rows) + (1 if title is not None else 0)
+        blank_rows = term.height - lines_used
         ascii_grid = (
-            v_pad + "\n".join(rows) + "\n" * max(0, render_height - len(v_pad) - len(rows))
+            v_pad
+            + "\n".join(rows)
+            + "".join("\n" + (" " * term.width) for _ in range(blank_rows))
         )
 
     if title is not None:
