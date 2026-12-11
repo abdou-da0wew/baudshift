@@ -1,3 +1,6 @@
+from itertools import groupby
+from pathlib import Path
+
 import av
 import numpy as np
 from av.video.reformatter import VideoReformatter
@@ -9,6 +12,7 @@ def calculate_render_dimensions(
     v_stream: av.VideoStream,
     args_width: int | None,
     args_height: int | None,
+    title: str | Path | None,
 ) -> tuple[int, int]:
     effective_aspect = (v_stream.height / v_stream.width) * 0.5
 
@@ -25,6 +29,9 @@ def calculate_render_dimensions(
         render_height = term.height
     if render_width == 0:
         render_width = term.width
+    if title is not None:
+        render_height -= 1
+
     return render_width, render_height
 
 
@@ -39,6 +46,7 @@ def render_ascii_frame(
     render_height: int,
     lookup: np.ndarray,
     term: Terminal,
+    title: str | Path | None,
     color: bool = False,
 ) -> str:
     ascii_grid = ""
@@ -49,7 +57,11 @@ def render_ascii_frame(
         luma_grid = scaled_frame.to_ndarray(format="gray")
 
         h_pad = " " * ((term.width - render_width) // 2)
-        v_pad = "\n" * ((term.height - render_height) // 2)
+        if title is not None:
+            v_pad_newlines = 1 + (term.height - 1 - render_height) // 2
+        else:
+            v_pad_newlines = (term.height - render_height) // 2
+        v_pad = "\n" * v_pad_newlines
 
         ascii_grid = v_pad + "\n".join(
             [
@@ -68,7 +80,11 @@ def render_ascii_frame(
         char_grid = lookup[luma_grid]
 
         h_pad = " " * ((term.width - render_width) // 2)
-        v_pad = "\n" * ((term.height - render_height) // 2)
+        if title is not None:
+            v_pad_newlines = 1 + (term.height - 1 - render_height) // 2
+        else:
+            v_pad_newlines = (term.height - render_height) // 2
+        v_pad = "\n" * v_pad_newlines
 
         rows = []
         flat_grid = rgb_grid.reshape(-1, 3)
@@ -88,6 +104,40 @@ def render_ascii_frame(
                 + " " * (term.width - (render_width + len(h_pad)))
             )
 
-        ascii_grid = v_pad + "\n".join(rows)
+        ascii_grid = (
+            v_pad + "\n".join(rows) + "\n" * max(0, render_height - len(v_pad) - len(rows))
+        )
+
+    if title is not None:
+        if isinstance(title, str):
+            if len(title) > term.width:
+                title_str = title[: term.width - 3] + "..."
+            else:
+                h_pad = (term.width - len(title)) // 2
+                title_str = (
+                    ("-" * max(0, h_pad - 1))
+                    + " "
+                    + title
+                    + " "
+                    + "-" * (term.width - (h_pad + len(title)) - 1)
+                )
+        else:
+            suffix = title.suffix
+            stem = title.stem
+            title = title.name
+            if len(title) > term.width:
+                title_str = (
+                    stem[: term.width - len(suffix) - 6] + "..." + stem[-1:-4] + suffix
+                )
+            else:
+                h_pad = (term.width - len(title)) // 2
+                title_str = (
+                    ("-" * max(0, h_pad - 1))
+                    + " "
+                    + title
+                    + " "
+                    + "-" * (term.width - (h_pad + len(title)) - 1)
+                )
+        ascii_grid = title_str + "\n" + ascii_grid
 
     return ascii_grid

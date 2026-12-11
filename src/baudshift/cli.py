@@ -32,13 +32,16 @@ def main():
     arg_parser = argparse.ArgumentParser(
         description="Play a video in the terminal in the form of ASCII."
     )
-    arg_parser.add_argument("video_path", type=str, help="Path to the video file.")
+    arg_parser.add_argument("video_path", type=Path, help="Path to the video file.")
 
     arg_parser.add_argument(
         "-n", "--no-audio", action="store_true", help="Disable audio playback."
     )
     arg_parser.add_argument(
-        "-c", "--color", action="store_true", help="Display colored ASCII"
+        "-c",
+        "--color",
+        action="store_true",
+        help="Display colored ASCII. Most suited with -r '█'.",
     )
     arg_parser.add_argument(
         "-w",
@@ -59,7 +62,16 @@ def main():
         "--ramp",
         type=str,
         default=" .:-=+*#%@",
-        help="Ramp of characters for ASCII output.",
+        help="Ramp of characters for ASCII output. Default ' .:-=+*#%%@'.",
+    )
+    arg_parser.add_argument(
+        "-t",
+        "--title",
+        type=str,
+        nargs="?",
+        const="AUTO",
+        default=None,
+        help="Displays the title of the video on the top row of the terminal.",
     )
 
     args = arg_parser.parse_args()
@@ -127,14 +139,15 @@ def main():
                         time.sleep(min(diff, 0.02))
 
                     render_width, render_height = calculate_render_dimensions(
-                        term, v_stream, args.width, args.height
+                        term, v_stream, args.width, args.height, args.title
                     )
 
                     is_valid, msg = check_viewport_guard(term)
                     if not is_valid:
                         render_too_small_warning(term, msg)
                         break
-
+                    if args.title == "AUTO":
+                        args.title = str(video_path)
                     ascii_grid = render_ascii_frame(
                         v_frame,
                         reformatter,
@@ -142,6 +155,7 @@ def main():
                         render_height,
                         lookup,
                         term,
+                        args.title,
                         args.color,
                     )
 
