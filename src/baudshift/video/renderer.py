@@ -87,10 +87,27 @@ def render_ascii_frame(
         v_pad = (" " * term.width + "\n") * v_pad_newlines
 
         rows = []
-        flat_grid = rgb_grid.reshape(-1, 3)
-        unique_colors, inverse = np.unique(flat_grid, axis=0, return_inverse=True)
+        rgb = rgb_grid[..., :3]
+        # Pack each RGB triple into one uint32 so np.unique runs as a fast
+        # 1-D sort. The axis=0 variant holds the GIL for tens of ms and
+        # starves the audio thread.
+        packed = (
+            (rgb[..., 0].astype(np.uint32) << 16)
+            | (rgb[..., 1].astype(np.uint32) << 8)
+            | rgb[..., 2]
+        )
+        unique_packed, inverse = np.unique(packed, return_inverse=True)
+        unique_colors = np.stack(
+            (
+                (unique_packed >> 16) & 0xFF,
+                (unique_packed >> 8) & 0xFF,
+                unique_packed & 0xFF,
+            ),
+            axis=1,
+        )
         escape_strings = [term.color_rgb(*map(int, c)) for c in unique_colors]
         inverse = inverse.reshape(render_height, render_width)
+
         for y in range(render_height):
             row_parts = []
             for color_idx, group in groupby(
