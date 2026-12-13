@@ -19,6 +19,7 @@ def start_audio_player(
     device_sample_rate: float,
     pause_event: threading.Event,
     state: dict[str, Any],
+    stop_event: threading.Event,
 ):
 
     def play_audio():
@@ -32,17 +33,21 @@ def start_audio_player(
             ) as stream:
                 state["audio_start_time"] = time.time()
                 state["stream"] = stream
-                while True:
-                    pause_event.wait()
-                    packet = audio_queue.get()
+                while not stop_event.is_set():
+                    if not pause_event.wait(timeout=0.1):
+                        continue
+                    try:
+                        packet = audio_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
                     if packet is None:
                         break
                     for a_frame in packet.decode():
                         for r_frame in resampler.resample(a_frame):
                             stream.write(r_frame.to_ndarray().T)
-        except (KeyboardInterrupt, sd.PortAudioError):
+        except sd.PortAudioError:
             pass
 
-    audio_thread = threading.Thread(target=play_audio)
+    audio_thread = threading.Thread(target=play_audio, daemon=True)
     audio_thread.start()
     return audio_thread, state

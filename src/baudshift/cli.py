@@ -86,10 +86,22 @@ def main():
     lookup = create_ascii_lookup(args.ramp)
     term = Terminal()
 
-    video_queue = queue.Queue()
-    audio_queue = queue.Queue()
+    video_queue = queue.Queue(100)
+    audio_queue = queue.Queue(100)
 
-    demux_thread = start_demux_worker(container, video_queue, audio_queue)
+    demux_pause_event = threading.Event()
+    demux_pause_event.set()
+
+    stop_event = threading.Event()
+
+    demux_thread = start_demux_worker(
+        container,
+        video_queue,
+        audio_queue,
+        demux_pause_event,
+        args.no_audio,
+        stop_event,
+    )
     audio_thread = None
 
     pause_event = threading.Event()
@@ -100,7 +112,7 @@ def main():
     if not args.no_audio:
         device_sample_rate = setup_audio_stream()
         audio_thread, state = start_audio_player(
-            audio_queue, device_sample_rate, pause_event, state
+            audio_queue, device_sample_rate, pause_event, state, stop_event
         )
 
         while state["audio_start_time"] is None:
@@ -194,10 +206,11 @@ def main():
                     break
             audio_queue.put(None)
             if audio_thread is not None:
-                audio_thread.join()
+                audio_thread.join(timeout=1)
         if demux_thread is not None:
-            demux_thread.join()
-        container.close()
+            demux_thread.join(timeout=1)
+        if demux_thread is None or not demux_thread.is_alive():
+            container.close()
 
 
 if __name__ == "__main__":
