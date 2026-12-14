@@ -191,6 +191,15 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        stop_event.set()
+        demux_pause_event.set()
+
+        while True:
+            try:
+                video_queue.get_nowait()
+            except queue.Empty:
+                break
+
         if not args.no_audio:
             stream = state.get("stream")
             if stream is not None:
