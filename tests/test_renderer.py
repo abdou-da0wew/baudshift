@@ -1,3 +1,6 @@
+# These tests use lightweight fake stream/terminal objects: the helpers
+# under test only read a few attributes, so real PyAV/blessed objects are
+# unnecessary and would make the tests slower and more fragile.
 import numpy as np
 
 from baudshift.video.renderer import (

@@ -1,3 +1,5 @@
+# A fake terminal with only width/height attributes is enough: the guard
+# reads no other terminal capabilities.
 from baudshift.terminal.viewport import check_viewport_guard
 
 
