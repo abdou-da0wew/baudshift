@@ -9,3 +9,4 @@ build/
 dist/
 src/baudshift/example_vids/
 
+.baudshift/

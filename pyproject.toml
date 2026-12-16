@@ -14,8 +14,23 @@ dependencies = [
     "blessed",
 ]
 
+[project.optional-dependencies]
+test = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+]
+
 [project.scripts]
 baudshift = "baudshift.cli:main"
+baudshift-dev = "baudshift.devtools.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+markers = [
+    "audio_hardware: requires native PortAudio and a real audio output device",
+]
