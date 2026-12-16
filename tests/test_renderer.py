@@ -1,8 +1,11 @@
+import av
 import numpy as np
+from av.video.reformatter import VideoReformatter
 
 from baudshift.video.renderer import (
     calculate_render_dimensions,
     create_ascii_lookup,
+    render_ascii_frame,
 )
 
 
@@ -16,7 +19,7 @@ def test_calculate_render_dimensions_default():
         width = 80
         height = 24
 
-    width, height = calculate_render_dimensions(FakeTerm(), FakeStream(), None, None)
+    width, height = calculate_render_dimensions(FakeTerm(), FakeStream(), None, None, None)
     assert width > 0
     assert height > 0
     assert width <= FakeTerm.width
@@ -33,7 +36,7 @@ def test_calculate_render_dimensions_explicit():
         width = 80
         height = 24
 
-    width, height = calculate_render_dimensions(FakeTerm(), FakeStream(), 40, 20)
+    width, height = calculate_render_dimensions(FakeTerm(), FakeStream(), 40, 20, None)
     assert width == 40
     assert height == 20
 
@@ -50,3 +53,78 @@ def test_create_ascii_lookup_extreme_values():
     lookup = create_ascii_lookup(ramp)
     assert lookup[0] == ramp[0]
     assert lookup[255] == ramp[-1]
+
+
+class FakeColor:
+    def __init__(self, red, green, blue):
+        self.sequence = f"\x1b[38;2;{red};{green};{blue}m"
+
+    def __call__(self, text):
+        return f"{self.sequence}{text}\x1b[39m"
+
+
+class FakeColorTerminal:
+    width = 16
+    height = 10
+
+    @staticmethod
+    def color_rgb(red, green, blue):
+        return FakeColor(red, green, blue)
+
+
+def make_frame():
+    pixels = np.zeros((16, 16, 3), dtype=np.uint8)
+    pixels[:, :8, 0] = 255
+    pixels[:, 8:, 2] = 255
+    pixels[::2, ::2, 1] = 128
+    return av.VideoFrame.from_ndarray(pixels, format="rgb24")
+
+
+def test_render_ascii_frame_produces_fixed_size_grayscale_grid():
+    frame = make_frame()
+    output = render_ascii_frame(
+        frame,
+        VideoReformatter(),
+        render_width=8,
+        render_height=4,
+        lookup=create_ascii_lookup(" .:-=+*#%@"),
+        term=FakeColorTerminal(),
+        title=None,
+        color=False,
+    )
+
+    rows = output.splitlines()
+    assert len(rows) == 7
+    assert rows[:3] == ["", "", ""]
+    assert all(len(row) == 16 for row in rows[3:])
+
+
+def test_render_ascii_frame_emits_truecolor_sequences():
+    output = render_ascii_frame(
+        make_frame(),
+        VideoReformatter(),
+        render_width=8,
+        render_height=4,
+        lookup=create_ascii_lookup(" █"),
+        term=FakeColorTerminal(),
+        title=None,
+        color=True,
+    )
+
+    assert "\x1b[38;2;" in output
+    assert "\x1b[39m" in output
+
+
+def test_render_ascii_frame_renders_path_title():
+    output = render_ascii_frame(
+        make_frame(),
+        VideoReformatter(),
+        render_width=8,
+        render_height=4,
+        lookup=create_ascii_lookup(" ."),
+        term=FakeColorTerminal(),
+        title="fixture.mkv",
+        color=False,
+    )
+
+    assert "fixture.mkv" in output
