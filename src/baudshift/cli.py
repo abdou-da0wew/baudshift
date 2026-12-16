@@ -1,4 +1,5 @@
 import argparse
+from contextlib import nullcontext
 import queue
 import threading
 import time
@@ -9,7 +10,9 @@ from av.video.reformatter import VideoReformatter
 from blessed import Terminal
 
 from baudshift.audio.output import setup_audio_stream, start_audio_player
+from baudshift.devtools import DeveloperRun
 from baudshift.media.decoder import start_demux_worker
+from baudshift.terminal.diff import DifferentialRenderer
 from baudshift.terminal.viewport import check_viewport_guard, render_too_small_warning
 from baudshift.video.renderer import (
     calculate_render_dimensions,
@@ -28,7 +31,7 @@ class BaudShiftError(Exception):
         return super().__str__()
 
 
-def main():
+def parse_args(argv=None):
     arg_parser = argparse.ArgumentParser(
         description="Play a video in the terminal in the form of ASCII."
     )
@@ -74,17 +77,28 @@ def main():
         help="Displays the title of the video on the top row of the terminal.",
     )
 
-    args = arg_parser.parse_args()
+    arg_parser.add_argument("--diagnostics", action="store_true", help="Write a correlated playback report.")
+    arg_parser.add_argument("--diagnostics-dir", type=Path, default=Path(".baudshift/runs"))
+    args = arg_parser.parse_args(argv)
+    return args
 
+
+
+def _play(args, developer_run=None):
     video_path = Path(args.video_path)
 
-    container = av.open(video_path)
-    v_stream = container.streams.video[0]
+    with developer_run.span("media.open", path=str(video_path)) if developer_run else nullcontext():
+        container = av.open(video_path)
+        v_stream = container.streams.video[0]
+
+    if developer_run:
+        developer_run.log("Playback opened", event="playback.started", path=str(video_path))
 
     fps = float(v_stream.average_rate)
     reformatter = VideoReformatter()
     lookup = create_ascii_lookup(args.ramp)
     term = Terminal()
+    differential_renderer = DifferentialRenderer()
 
     video_queue = queue.Queue(100)
     audio_queue = queue.Queue(100)
@@ -110,10 +124,11 @@ def main():
     state = {"audio_start_time": None, "stream": None}
 
     if not args.no_audio:
-        device_sample_rate = setup_audio_stream()
-        audio_thread, state = start_audio_player(
-            audio_queue, device_sample_rate, pause_event, state, stop_event
-        )
+        with developer_run.span("audio.output.setup") if developer_run else nullcontext():
+            device_sample_rate = setup_audio_stream()
+            audio_thread, state = start_audio_player(
+                audio_queue, device_sample_rate, pause_event, state, stop_event
+            )
 
         while state["audio_start_time"] is None:
             time.sleep(0.05)
@@ -156,28 +171,34 @@ def main():
 
                     is_valid, msg = check_viewport_guard(term)
                     if not is_valid:
+                        if developer_run:
+                            developer_run.issue(msg, severity="warning", code="terminal.viewport.small")
                         render_too_small_warning(term, msg)
                         break
                     if args.title == "AUTO":
                         args.title = str(video_path)
-                    ascii_grid = render_ascii_frame(
-                        v_frame,
-                        reformatter,
-                        render_width,
-                        render_height,
-                        lookup,
-                        term,
-                        args.title,
-                        args.color,
-                    )
-
-                    print(term.move_xy(0, 0) + ascii_grid, end="", flush=True)
+                    with developer_run.span("video.render", pts=v_frame.pts) if developer_run else nullcontext():
+                        ascii_grid = render_ascii_frame(
+                            v_frame,
+                            reformatter,
+                            render_width,
+                            render_height,
+                            lookup,
+                            term,
+                            args.title,
+                            args.color,
+                        )
+                        output = differential_renderer.render(ascii_grid, term)
+                    if output:
+                        print(output, end="", flush=True)
                     key = term.inkey(timeout=0)
                     if key in ("q", "Q", "\x1b"):
                         should_break = True
                         break
                     if key == " ":
                         s = time.time()
+                        if developer_run:
+                            developer_run.log("Playback paused", event="playback.paused")
                         pause_event.clear()
                         while True:
                             key = term.inkey(timeout=0)
@@ -186,10 +207,13 @@ def main():
                                     should_break = True
                                 pause_event.set()
                                 time_paused += time.time() - s
+                                if developer_run:
+                                    developer_run.log("Playback resumed", event="playback.resumed")
                                 break
                             time.sleep(0.01)
     except KeyboardInterrupt:
-        pass
+        if developer_run:
+            developer_run.log("Playback interrupted", level="warning", event="playback.interrupted")
     finally:
         stop_event.set()
         demux_pause_event.set()
@@ -220,6 +244,20 @@ def main():
             demux_thread.join(timeout=1)
         if demux_thread is None or not demux_thread.is_alive():
             container.close()
+        if developer_run:
+            developer_run.log("Playback finished", event="playback.finished")
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    if args.diagnostics:
+        with DeveloperRun(
+            f"Playback: {args.video_path.name}",
+            output_dir=args.diagnostics_dir,
+            tags={"input": str(args.video_path)},
+        ) as developer_run:
+            return _play(args, developer_run)
+    return _play(args)
 
 
 if __name__ == "__main__":
