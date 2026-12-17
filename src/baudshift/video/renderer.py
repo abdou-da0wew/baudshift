@@ -1,10 +1,19 @@
-from itertools import groupby
 from pathlib import Path
 
 import av
 import numpy as np
 from av.video.reformatter import VideoReformatter
 from blessed import Terminal
+
+
+_XTERM_LEVELS = np.array([0, 95, 135, 175, 215, 255], dtype=np.uint8)
+_RGB_TO_XTERM_LEVEL = np.abs(
+    np.arange(256, dtype=np.int16)[:, None] - _XTERM_LEVELS.astype(np.int16)
+).argmin(axis=1).astype(np.uint8)
+_XTERM_COLOR_CODES = tuple(
+    f"\x1b[38;5;{index}m" for index in range(256)
+)
+_TRUECOLOR_RESET = "\x1b[39m"
 
 
 def calculate_render_dimensions(
@@ -35,8 +44,106 @@ def calculate_render_dimensions(
     return render_width, render_height
 
 
+## I LOVE YOU BRO. I DO NOT HAVE ANY IDEA WHY THE PREVIOUS `TRUECOLOR` ENCODER WAS GLOBALLY SORTING COLRS WITH `np.unique`
+# AND THEN WAAAALKS COLOUR GROUPS IN PYTHON, AND EVEN OFTEN EMITTING A WHOLE SEPARATE ESCAPE SEQUENCE FOR ALMOST EVERY SINGLE CELL, THEN WE WONDER: Damn.. why does it get too slow when i make the temrinal very big??
+# soo in theory :3 the fix is to use a 265colour pallete w/ victorized run detection, which cuts both CPU work & output size while still maintaining full hight & width (AKA FUll res as we want it)
+
+# RN it's 2:22 AM, i still did not test any of this, i hope it works.
+
+
+# 2:50 AM IT WORKED, IT FUSHING WORKED ... well still too much cpu usage... but MUCH BETTER COMPARED TO WHAT I TWAS
+# oiioioiiaoioiaaoiaoiaiia oi oi oi oi oi oii oii oiii oio oo ooo ooo o oo  oooooooooooooooooooooooooooooooooooooooooooooooooooooooo
+
 def create_ascii_lookup(ramp: str) -> np.ndarray:
-    return np.array([ramp[i * len(ramp) // 256] for i in range(256)])
+    return np.array([ramp[i * len(ramp) // 256] for i in range(256)], dtype="<U1")
+
+
+def _luma_from_rgb(rgb: np.ndarray) -> np.ndarray:
+    pixels = rgb.astype(np.uint32, copy=False)
+    return (
+        pixels[..., 0] * 299
+        + pixels[..., 1] * 587
+        + pixels[..., 2] * 114
+        + 500
+    ) // 1000
+
+
+def _xterm_256_indices(rgb: np.ndarray, luma: np.ndarray) -> np.ndarray:
+    channels = _RGB_TO_XTERM_LEVEL[rgb]
+    cube_indices = (
+        16
+        + channels[..., 0].astype(np.uint16) * 36
+        + channels[..., 1].astype(np.uint16) * 6
+        + channels[..., 2].astype(np.uint16)
+    )
+
+    channel_spread = (
+        rgb.max(axis=2).astype(np.int16) - rgb.min(axis=2).astype(np.int16)
+    )
+    gray_indices = 232 + np.clip(
+        (luma.astype(np.int16) - 8 + 5) // 10, 0, 23
+    )
+    gray_indices = np.where(luma < 4, 16, gray_indices)
+    return np.where(channel_spread <= 8, gray_indices, cube_indices).astype(
+        np.uint8, copy=False
+    )
+
+
+def _encode_color_rows(
+    rgb: np.ndarray,
+    char_grid: np.ndarray,
+    color_depth: str,
+    luma: np.ndarray | None = None,
+) -> list[str]:
+    if color_depth == "256":
+        if luma is None:
+            luma = _luma_from_rgb(rgb)
+        color_indices = _xterm_256_indices(rgb, luma)
+    elif color_depth == "truecolor":
+        color_indices = (
+            (rgb[..., 0].astype(np.uint32) << 16)
+            | (rgb[..., 1].astype(np.uint32) << 8)
+            | rgb[..., 2].astype(np.uint32)
+        )
+    else:
+        raise ValueError("color_depth must be '256' or 'truecolor'")
+
+    rows: list[str] = []
+    for y in range(rgb.shape[0]):
+        row_colors = color_indices[y]
+        changes = np.empty(row_colors.shape[0], dtype=np.bool_)
+        changes[0] = True
+        np.not_equal(row_colors[1:], row_colors[:-1], out=changes[1:])
+        starts = np.flatnonzero(changes)
+        ends = np.empty_like(starts)
+        ends[:-1] = starts[1:]
+        ends[-1] = row_colors.shape[0]
+
+        # nmpy stores U1 strings as four-byte UTF-32 code points slicing the
+        # row bytes avoids building a Python string object for every cell
+        row_char_bytes = char_grid[y].tobytes()
+        parts: list[str] = []
+        if color_depth == "256":
+            for start, end in zip(starts, ends):
+                parts.append(_XTERM_COLOR_CODES[int(row_colors[start])])
+                parts.append(
+                    row_char_bytes[start * 4 : end * 4].decode("utf-32-le")
+                )
+        else:
+            for start, end in zip(starts, ends):
+                packed = int(row_colors[start])
+                red = (packed >> 16) & 0xFF
+                green = (packed >> 8) & 0xFF
+                blue = packed & 0xFF
+                parts.append(f"\x1b[38;2;{red};{green};{blue}m")
+                parts.append(
+                    row_char_bytes[start * 4 : end * 4].decode("utf-32-le")
+                )
+
+        parts.append(_TRUECOLOR_RESET)
+        rows.append("".join(parts))
+
+    return rows
 
 
 def render_ascii_frame(
@@ -48,87 +155,50 @@ def render_ascii_frame(
     term: Terminal,
     title: str | Path | None,
     color: bool = False,
+    color_depth: str = "256",
 ) -> str:
-    ascii_grid = ""
-    if not color:
-        scaled_frame = reformatter.reformat(
-            v_frame, width=render_width, height=render_height, format="gray"
-        )
-        luma_grid = scaled_frame.to_ndarray(format="gray")
-
-        h_pad = " " * ((term.width - render_width) // 2)
-        if title is not None:
-            v_pad_newlines = 1 + (term.height - 1 - render_height) // 2
-        else:
-            v_pad_newlines = (term.height - render_height) // 2
-        v_pad = "\n" * v_pad_newlines
-
-        ascii_grid = v_pad + "\n".join(
-            [
-                h_pad + "".join(row) + " " * (term.width - (render_width + len(h_pad)))
-                for row in lookup[luma_grid]
-            ]
-        )
-    else:
+    if color:
         scaled_frame = reformatter.reformat(
             v_frame, width=render_width, height=render_height, format="rgb24"
         )
         rgb_grid = scaled_frame.to_ndarray(format="rgb24")
-
-        luma_grid = np.dot(rgb_grid[..., :3], [0.299, 0.587, 0.114])
-        luma_grid = np.clip(luma_grid, 0, 255).astype(int)
-        char_grid = lookup[luma_grid]
-
-        h_pad = " " * ((term.width - render_width) // 2)
-        if title is not None:
-            v_pad_newlines = 1 + (term.height - 1 - render_height) // 2
-        else:
-            v_pad_newlines = (term.height - render_height) // 2
-        v_pad = (" " * term.width + "\n") * v_pad_newlines
-
-        rows = []
-        rgb = rgb_grid[..., :3]
-        # Pack each RGB triple into one uint32 so np.unique runs as a fast
-        # 1-D sort. The axis=0 variant holds the GIL for tens of ms and
-        # starves the audio thread.
-        packed = (
-            (rgb[..., 0].astype(np.uint32) << 16)
-            | (rgb[..., 1].astype(np.uint32) << 8)
-            | rgb[..., 2]
+        luma_grid = _luma_from_rgb(rgb_grid).astype(np.uint8)
+        char_grid = lookup[luma_grid].astype("<U1", copy=False)
+    else:
+        scaled_frame = reformatter.reformat(
+            v_frame, width=render_width, height=render_height, format="gray"
         )
-        unique_packed, inverse = np.unique(packed, return_inverse=True)
-        unique_colors = np.stack(
-            (
-                (unique_packed >> 16) & 0xFF,
-                (unique_packed >> 8) & 0xFF,
-                unique_packed & 0xFF,
-            ),
-            axis=1,
-        )
-        escape_strings = [term.color_rgb(*map(int, c)) for c in unique_colors]
-        inverse = inverse.reshape(render_height, render_width)
+        luma_grid = scaled_frame.to_ndarray(format="gray")
+        char_grid = lookup[luma_grid].astype("<U1", copy=False)
 
-        for y in range(render_height):
-            row_parts = []
-            for color_idx, group in groupby(
-                range(render_width), key=lambda x: int(inverse[y, x])
-            ):
-                chars = "".join(char_grid[y, x] for x in group)
-                row_parts.append(escape_strings[color_idx](chars))
-            rows.append(
-                h_pad
-                + "".join(row_parts)
-                + " " * (term.width - (render_width + len(h_pad)))
-            )
+    h_pad = " " * max(0, (term.width - render_width) // 2)
+    if title is not None:
+        v_pad_newlines = 1 + (term.height - 1 - render_height) // 2
+    else:
+        v_pad_newlines = (term.height - render_height) // 2
+    if color:
+        v_pad = (" " * term.width + "\n") * max(0, v_pad_newlines)
+    else:
+        v_pad = "\n" * max(0, v_pad_newlines)
 
+    right_padding = " " * max(0, term.width - (render_width + len(h_pad)))
+    if color:
+        rows = _encode_color_rows(rgb_grid, char_grid, color_depth, luma_grid)
+        rows = [h_pad + row + right_padding for row in rows]
         lines_used = v_pad_newlines + len(rows) + (1 if title is not None else 0)
-        blank_rows = term.height - lines_used
+        blank_rows = max(0, term.height - lines_used)
         ascii_grid = (
             v_pad
             + "\n".join(rows)
             + "".join("\n" + (" " * term.width) for _ in range(blank_rows))
         )
-
+    else:
+        rows = [
+            h_pad + row.tobytes().decode("utf-32-le") + right_padding
+            for row in char_grid
+        ]
+        ascii_grid = v_pad + "\n".join(rows)
+# LA LA LA, i really forget the song lyrics.. LALALA, i only remember those words in the song, 
     if title is not None:
         if isinstance(title, str):
             if len(title) > term.width:
