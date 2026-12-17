@@ -61,6 +61,12 @@ def parse_args(argv=None):
         help="Height of the ASCII output. Pass 0 to use the entire height of the terminal.",
     )
     arg_parser.add_argument(
+        "--color-depth",
+        choices=("256", "truecolor"),
+        default="256",
+        help="Color palette depth for --color (default: 256 for faster rendering).",
+    )
+    arg_parser.add_argument(
         "-r",
         "--ramp",
         type=str,
@@ -166,7 +172,11 @@ def _play(args, developer_run=None):
                         time.sleep(min(diff, 0.02))
 
                     render_width, render_height = calculate_render_dimensions(
-                        term, v_stream, args.width, args.height, args.title
+                        term,
+                        v_stream,
+                        args.width,
+                        args.height,
+                        args.title,
                     )
 
                     is_valid, msg = check_viewport_guard(term)
@@ -177,7 +187,17 @@ def _play(args, developer_run=None):
                         break
                     if args.title == "AUTO":
                         args.title = str(video_path)
-                    with developer_run.span("video.render", pts=v_frame.pts) if developer_run else nullcontext():
+                    render_attributes = {
+                        "pts": v_frame.pts,
+                        "render_width": render_width,
+                        "render_height": render_height,
+                        "render_cells": render_width * render_height,
+                        "terminal_width": int(term.width),
+                        "terminal_height": int(term.height),
+                        "color": args.color,
+                        "color_depth": args.color_depth,
+                    }
+                    with developer_run.span("video.render", **render_attributes) if developer_run else nullcontext() as render_span:
                         ascii_grid = render_ascii_frame(
                             v_frame,
                             reformatter,
@@ -187,10 +207,25 @@ def _play(args, developer_run=None):
                             term,
                             args.title,
                             args.color,
+                            args.color_depth,
                         )
                         output = differential_renderer.render(ascii_grid, term)
                     if output:
-                        print(output, end="", flush=True)
+                        if developer_run:
+                            output_bytes = len(output.encode("utf-8"))
+                            write_started = time.perf_counter_ns()
+                            print(output, end="", flush=True)
+                            render_span["attributes"].update(
+                                {
+                                    "output_bytes": output_bytes,
+                                    "terminal_write_ms": (
+                                        time.perf_counter_ns() - write_started
+                                    )
+                                    / 1_000_000,
+                                }
+                            )
+                        else:
+                            print(output, end="", flush=True)
                     key = term.inkey(timeout=0)
                     if key in ("q", "Q", "\x1b"):
                         should_break = True

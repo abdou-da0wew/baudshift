@@ -112,6 +112,7 @@ def render_frame(
         terminal,
         title=None,
         color=args.color,
+        color_depth=args.color_depth,
     )
 
 
@@ -148,6 +149,7 @@ def benchmark_scenario(args: argparse.Namespace, scenario: str) -> dict[str, Any
         "dimensions": {"width": args.width, "height": args.height},
         "frames": len(render_ms),
         "color": args.color,
+        "color_depth": args.color_depth,
         "render_ms": timing_summary(render_ms),
         "diff_ms": timing_summary(diff_ms),
         "combined_fps": round(1000 * len(render_ms) / total_ms, 3)
@@ -217,6 +219,7 @@ def benchmark_clip(args: argparse.Namespace, path: Path) -> dict[str, Any]:
         "input": metadata,
         "terminal_dimensions": {"width": args.width, "height": args.height},
         "color": args.color,
+        "color_depth": args.color_depth,
         "warmup_frames": min(args.warmup, processed),
         "frames_processed": processed,
         "frames_measured": measured,
@@ -241,6 +244,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--frames", type=int, default=120)
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--color", action="store_true")
+    parser.add_argument("--color-depth", choices=("256", "truecolor"), default="256")
     parser.add_argument(
         "--scenarios",
         default="static,sparse,motion,noise",
@@ -284,6 +288,7 @@ def main() -> int:
             "kind": "xterm-256color",
             "width": args.width,
             "height": args.height,
+            "color_depth": args.color_depth,
         },
         "warmup_frames": args.warmup,
     }
