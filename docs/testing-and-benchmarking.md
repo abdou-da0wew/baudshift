@@ -1,5 +1,9 @@
 # Testing and benchmarking
 
+## High-resolution color rendering
+
+Playback uses the full available terminal dimensions by default. The color renderer defaults to an xterm 256-color palette and vectorized row-run detection to reduce Python work and ANSI output while retaining the requested character resolution. Use `--color-depth truecolor` with `--color` for exact 24-bit colors when fidelity matters more than rendering speed.
+
 ## Install the project and test tools
 
 Use the project-local `.venv`; this installs the project's runtime dependencies and optional test tools without modifying system Python:
@@ -114,7 +118,7 @@ Normal playback can be traced too. Enable diagnostics only when you want a run b
     baudshift sample.mp4 --diagnostics
     baudshift sample.mp4 --no-audio --diagnostics --diagnostics-dir /tmp/baudshift-runs
 
-The playback report includes media-open and audio-output setup spans, per-frame render spans, pause/resume events, and terminal viewport issues. Without --diagnostics, playback does not create diagnostic files.
+The playback reports includes media-open and audio-output setup spans, per-frame render spans, pause/resume events, and terminal viewport issues. Without --diagnostics, playback does not create diagnostic files.
 
 Inspect saved runs from the terminal:
 
