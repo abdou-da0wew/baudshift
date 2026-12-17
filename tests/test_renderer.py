@@ -3,6 +3,7 @@ import numpy as np
 from av.video.reformatter import VideoReformatter
 
 from baudshift.video.renderer import (
+    _luma_from_rgb,
     calculate_render_dimensions,
     create_ascii_lookup,
     render_ascii_frame,
@@ -109,6 +110,7 @@ def test_render_ascii_frame_emits_truecolor_sequences():
         term=FakeColorTerminal(),
         title=None,
         color=True,
+        color_depth="truecolor",
     )
 
     assert "\x1b[38;2;" in output
@@ -128,3 +130,64 @@ def test_render_ascii_frame_renders_path_title():
     )
 
     assert "fixture.mkv" in output
+
+
+
+
+
+def test_render_ascii_frame_uses_256_color_palette_by_default():
+    output = render_ascii_frame(
+        make_frame(),
+        VideoReformatter(),
+        render_width=8,
+        render_height=4,
+        lookup=create_ascii_lookup(" █"),
+        term=FakeColorTerminal(),
+        title=None,
+        color=True,
+    )
+
+    assert "\x1b[38;5;" in output
+    assert "\x1b[39m" in output
+
+
+def test_calculate_render_dimensions_preserves_full_terminal_size():
+    class FakeStream:
+        width = 1280
+        height = 720
+
+    class FakeTerm:
+        width = 400
+        height = 120
+
+    width, height = calculate_render_dimensions(
+        FakeTerm(), FakeStream(), None, None, None
+    )
+
+    assert (width, height) == (400, 112)
+
+
+def test_luma_conversion_does_not_overflow_bright_pixels():
+    rgb = np.array(
+        [[[255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255]]],
+        dtype=np.uint8,
+    )
+
+    assert _luma_from_rgb(rgb).tolist() == [[255, 76, 150, 29]]
+
+
+def test_color_renderer_preserves_unicode_ramp_characters():
+    pixels = np.full((4, 8, 3), 255, dtype=np.uint8)
+    frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
+    output = render_ascii_frame(
+        frame,
+        VideoReformatter(),
+        render_width=8,
+        render_height=4,
+        lookup=create_ascii_lookup(" █"),
+        term=FakeColorTerminal(),
+        title=None,
+        color=True,
+    )
+
+    assert "█" in output
