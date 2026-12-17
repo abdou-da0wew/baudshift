@@ -176,29 +176,29 @@ def render_ascii_frame(
         v_pad_newlines = 1 + (term.height - 1 - render_height) // 2
     else:
         v_pad_newlines = (term.height - render_height) // 2
-    if color:
-        v_pad = (" " * term.width + "\n") * max(0, v_pad_newlines)
-    else:
-        v_pad = "\n" * max(0, v_pad_newlines)
-
+    # Every padding row spans the full terminal width. This erases stale
+    # characters when a previous frame was larger or the terminal was resized.
+    v_pad = (" " * term.width + "\n") * max(0, v_pad_newlines)
     right_padding = " " * max(0, term.width - (render_width + len(h_pad)))
+
     if color:
         rows = _encode_color_rows(rgb_grid, char_grid, color_depth, luma_grid)
         rows = [h_pad + row + right_padding for row in rows]
-        lines_used = v_pad_newlines + len(rows) + (1 if title is not None else 0)
-        blank_rows = max(0, term.height - lines_used)
-        ascii_grid = (
-            v_pad
-            + "\n".join(rows)
-            + "".join("\n" + (" " * term.width) for _ in range(blank_rows))
-        )
     else:
         rows = [
             h_pad + row.tobytes().decode("utf-32-le") + right_padding
             for row in char_grid
         ]
-        ascii_grid = v_pad + "\n".join(rows)
-# LA LA LA, i really forget the song lyrics.. LALALA, i only remember those words in the song, 
+
+    # Clear the bottom too: after a terminal shrink, a shorter frame must not
+    # leave remnants of the previous frame below the newly rendered image.
+    lines_used = v_pad_newlines + len(rows) + (1 if title is not None else 0)
+    blank_rows = max(0, term.height - lines_used)
+    ascii_grid = (
+        v_pad
+        + "\n".join(rows)
+        + "".join("\n" + (" " * term.width) for _ in range(blank_rows))
+    )
     if title is not None:
         if isinstance(title, str):
             if len(title) > term.width:

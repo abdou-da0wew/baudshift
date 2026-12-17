@@ -8,10 +8,10 @@ version = "0.1.0"
 description = "A dynamic terminal ASCII video player with synchronized audio"
 requires-python = ">=3.12"
 dependencies = [
-    "av",
-    "numpy",
-    "sounddevice",
-    "blessed",
+    "av",           # FFmpeg bindings: demux, decode, rescale and resample.
+    "numpy",        # Fast pixel/luma arrays and color grouping.
+    "sounddevice",  # PortAudio-backed audio output.
+    "blessed",      # Terminal control and ANSI color sequences.
 ]
 
 [project.optional-dependencies]

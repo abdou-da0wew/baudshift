@@ -95,9 +95,10 @@ def test_render_ascii_frame_produces_fixed_size_grayscale_grid():
     )
 
     rows = output.splitlines()
-    assert len(rows) == 7
-    assert rows[:3] == ["", "", ""]
-    assert all(len(row) == 16 for row in rows[3:])
+    assert len(rows) == FakeColorTerminal.height
+    assert rows[:3] == [" " * FakeColorTerminal.width] * 3
+    assert all(len(row) == FakeColorTerminal.width for row in rows)
+    assert rows[-3:] == [" " * FakeColorTerminal.width] * 3
 
 
 def test_render_ascii_frame_emits_truecolor_sequences():
